@@ -54,7 +54,7 @@ def search_response(urls, failed):
     }
 
 
-def evaluate(case, batches, candidates):
+def replay(batches, candidates, *, claim, verdict_label, snippets, failed=False, trace=None):
     turns = []
     for index in range(len(batches)):
         call = types.FunctionCall(name="search_web_evidence", args={"query": f"sample {index}"})
@@ -66,24 +66,33 @@ def evaluate(case, batches, candidates):
     # Deliberately offer invented citations even when no search returned evidence.
     # The agent should skip synthesis entirely in those cases.
     verdict = {
-        "verdict": "True",
+        "verdict": verdict_label,
         "confidence": 0.9,
         "summary": "Fixture",
         "sources": [{"title": "Candidate", "url": url, "tier": 1} for url in candidates],
     }
     turns.append(SimpleNamespace(text=json.dumps(verdict)))
-    searches = [search_response(batch, case == "error") for batch in batches]
+    searches = [search_response(batch, failed) for batch in batches]
+    for response in searches:
+        for item in response["evidence"]:
+            item["snippet"] = snippets.get(item["source_url"], "Fixture")
     with (
         patch.dict(os.environ, GEMINI_API_KEY="offline"),
         patch("google.genai.Client") as client,
         patch.object(agent, "verify_claim", side_effect=searches) as search,
     ):
         client.return_value.models.generate_content.side_effect = turns
-        result = agent.run_agent("Offline citation filtering fixture")
+        result = agent.run_agent(claim, trace=trace)
+    if not result["success"] or search.call_count != len(batches):
+        raise RuntimeError("Agent or retrieval failed unexpectedly")
+    return result
+
+
+def evaluate(case, batches, candidates):
+    result = replay(batches, candidates, claim="Offline citation filtering fixture",
+                    verdict_label="True", snippets={}, failed=case == "error")
 
     expected = [url for batch in batches for url in batch]
-    if not result["success"] or search.call_count != len(batches):
-        raise RuntimeError(f"{case}: agent or retrieval failed unexpectedly")
     if result["search_succeeded"] != bool(expected):
         raise AssertionError(f"{case}: incorrect search status")
     actual = [source["url"] for source in result["sources"]]

@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import logging
 import os
+from time import perf_counter
 from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from src.pipeline.verification import verify_claim
+from src.pipeline import usage_monitor
 
 load_dotenv()
 
@@ -148,7 +150,50 @@ def _unverifiable(*, search_succeeded: bool) -> dict:
     }
 
 
-def run_agent(claim: str, strict: bool = True) -> dict:
+def _observed(trace, stage, operation, **kwargs):
+    """Record only bounded metadata. The caller owns the per-request event list."""
+    if trace is None:
+        return operation(**kwargs)
+    start = perf_counter()
+    event = {"stage": stage, "status": "error"}
+    try:
+        result = operation(**kwargs)
+        event["status"] = "ok"
+        if stage == "search":
+            if result.startswith("Search error:"):
+                event["status"] = "error"
+            elif not result.startswith("Evidence ["):
+                event["status"] = "empty"
+        else:
+            event.update(usage_monitor.usage_fields(getattr(result, "usage_metadata", None)))
+        return result
+    finally:
+        event["elapsed_ms"] = round((perf_counter() - start) * 1000, 3)
+        trace.append(event)
+
+
+def run_agent(claim: str, strict: bool = True, *, trace: list[dict] | None = None) -> dict:
+    """Verify a claim. Disk monitoring requires an explicit VERITY_USAGE_LOG path."""
+    path = os.environ.get("VERITY_USAGE_LOG", "").strip()
+    if not path:
+        return _run_agent(claim, strict, trace=trace)
+    events = []
+    start = perf_counter()
+    success = False
+    try:
+        result = _run_agent(claim, strict, trace=events)
+        success = result.get("success") is True
+        return result
+    finally:
+        if trace is not None:
+            trace.extend(events)
+        try:
+            usage_monitor.write_run(path, _MODEL, (perf_counter() - start) * 1000, success, events)
+        except Exception:
+            logger.warning("Could not append Verity usage record.")
+
+
+def _run_agent(claim: str, strict: bool, *, trace: list[dict] | None) -> dict:
     """
     Run the autonomous fact-checking agent on a claim.
     
@@ -216,7 +261,8 @@ def run_agent(claim: str, strict: bool = True) -> dict:
 
         for iteration in range(1, max_iterations + 1):
             logger.info(f"[Agentic Loop] Turn {iteration}/{max_iterations}...")
-            response = client.models.generate_content(
+            response = _observed(
+                trace, "planning", client.models.generate_content,
                 model=_MODEL,
                 contents=contents,
                 config=tool_config
@@ -251,7 +297,7 @@ def run_agent(claim: str, strict: bool = True) -> dict:
                         seen_calls.add(call_key)
                         if func_name == "search_web_evidence":
                             query = func_args.get("query", "")
-                            result_str = search_web_evidence(query=query)
+                            result_str = _observed(trace, "search", search_web_evidence, query=query)
                             if result_str.startswith("Evidence ["):
                                 for line in result_str.splitlines():
                                     if line.startswith("  URL: "):
@@ -323,7 +369,8 @@ def run_agent(claim: str, strict: bool = True) -> dict:
             temperature=0,
         )
 
-        response = client.models.generate_content(
+        response = _observed(
+            trace, "synthesis", client.models.generate_content,
             model=_MODEL,
             contents=contents,
             config=synthesis_config
@@ -348,6 +395,8 @@ def run_agent(claim: str, strict: bool = True) -> dict:
         # prevent hallucinated URLs, but we enforce it structurally here as well.
         clean_sources = [s for s in parsed.sources if s.url.strip() in retrieved_urls]
         removed = len(parsed.sources) - len(clean_sources)
+        if trace is not None:
+            trace.append({"stage": "provenance", "kept": len(clean_sources), "removed": removed})
         if removed:
             logger.warning("[Agent] Removed %d citations absent from retrieved evidence", removed)
         if not clean_sources:

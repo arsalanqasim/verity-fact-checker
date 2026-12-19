@@ -1,0 +1,96 @@
+{
+  "n": 30,
+  "labels": [
+    "True",
+    "False",
+    "Unverifiable"
+  ],
+  "data_sha256": "d02ac6f5b45002ea1b5419e730f9d05e21943cdd6f3e034e38b57f82f7e161f1",
+  "first": {
+    "joint": 12,
+    "local": true,
+    "matrix": [
+      [
+        9,
+        1,
+        0
+      ],
+      [
+        7,
+        3,
+        0
+      ],
+      [
+        6,
+        4,
+        0
+      ]
+    ],
+    "f1": 0.2986111111111111,
+    "hits": 20,
+    "cited": 30,
+    "p50": 391.108,
+    "p95": 8562.836,
+    "timed": 30,
+    "errors": 0,
+    "correct": 12,
+    "priced": 0,
+    "cost": null,
+    "input_tokens": 14601,
+    "output_tokens": 887,
+    "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
+    "prompt_sha256": "5eb0a1db8c1e6c6c8d0eef2b871e4287c02da56a1d7661f44a2a16282974db19",
+    "prompt_variant": "direct",
+    "provider": "llama.cpp"
+  },
+  "second": {
+    "joint": 9,
+    "local": true,
+    "matrix": [
+      [
+        7,
+        2,
+        1
+      ],
+      [
+        6,
+        2,
+        2
+      ],
+      [
+        4,
+        3,
+        3
+      ]
+    ],
+    "f1": 0.3762708787218591,
+    "hits": 20,
+    "cited": 30,
+    "p50": 388.03,
+    "p95": 434.425,
+    "timed": 30,
+    "errors": 0,
+    "correct": 12,
+    "priced": 0,
+    "cost": null,
+    "input_tokens": 16041,
+    "output_tokens": 835,
+    "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
+    "prompt_sha256": "8e8c9394327dc568b4ce3646b5bcb4fdb4506df8cec763a46e4c1f9181fbfb7a",
+    "prompt_variant": "rubric",
+    "provider": "llama.cpp"
+  },
+  "fixes": 4,
+  "regressions": 4,
+  "macro_f1_change": 0.077659767610748,
+  "paired_95_ci": [
+    -0.11097615834457933,
+    0.2592592592592593
+  ],
+  "bootstrap_samples": 5000,
+  "seed": 42,
+  "files": {
+    "dev-direct.jsonl": "b42a1f378e3d5d64b7c0f71de6d8d722d6487b5033acda3ab59b4f4627c71d5f",
+    "dev-rubric.jsonl": "6938b453bca1a740c408fc073b22cc22e797a62014e1200aff65146b63f47c92"
+  }
+}

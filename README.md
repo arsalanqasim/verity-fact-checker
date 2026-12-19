@@ -2,13 +2,30 @@
 
 # Verity
 
-A Slack agent that takes a pasted link or plain-text claim and returns a
-sourced, source-quality-weighted verdict — **True / False / Misleading /
-Unverifiable** — posted as a threaded Slack reply.
+Verity checks claims, articles and YouTube transcripts in Slack. It uses Gemini and Brave Search via MCP to gather evidence, filter citations and return a threaded verdict with sources.
 
-Built for the Slack Agent Builder Hackathon, "Slack Agent for Good" track.
+**[Download the interactive dashboard](https://raw.githubusercontent.com/arsalanqasim/verity-fact-checker/master/reports/scifact-v1/dashboard.html)** · [Benchmark findings](docs/evaluation.md) · [Dataset](data/eval/README.md) · [Live cost monitor](docs/usage-monitor.md)
 
----
+Save the HTML file and open it locally to explore verdict errors, citation matches, latency and token costs. No API key is needed for the saved runs.
+
+![Verity evaluation dashboard showing the prompt comparison, latency and verdict breakdown](docs/dashboard-preview.png)
+
+## What the evaluation found
+
+A rubric helped the model recognize insufficient evidence, but it still cited a source when it abstained. Across **260 local Qwen2.5-1.5B calls**, two prompts were evaluated on 30 development claims and the same 100 held-out SciFact claims.
+
+| Held-out metric | Direct prompt | Rubric prompt |
+| --- | ---: | ---: |
+| Macro F1 | 0.257 | 0.478 |
+| Correct verdicts | 37/100 | 49/100 |
+| Correct verdict and exact citations | 37/100 | 37/100 |
+| p95 latency | 508 ms | 444 ms |
+
+Each case supplied one abstract. These results measure three-class evidence verification. The Slack agent separately uses live retrieval and a fourth verdict, Misleading. The local comparison does not establish end-to-end Slack accuracy.
+
+Rebuild the dashboard with Python 3.11+ from the repository root using `python -m scripts.rebuild_report`. The [evaluation guide](docs/evaluation.md) covers fresh inference, split fingerprints and paired bootstrap intervals.
+
+Originally built for the Slack Agent Builder Hackathon, Slack Agent for Good track.
 
 ## Prerequisites
 
@@ -263,3 +280,36 @@ knowledge.
 - Never commit `.env` or any file containing real secrets.
 - Every new pipeline function needs a corresponding pytest test before it is
   merged.
+
+## Citation support and trace replay
+
+Run these commands from the repository root after installing requirements.
+
+```sh
+python scripts/evaluate_citations.py
+python -m scripts.evaluate_support --output support-report.json
+python -m pytest tests/test_support.py -q
+```
+
+The first suite checks provenance. The second replays ten authored variants of one
+fictional claim through the real agent loop, with both Gemini and retrieval mocked.
+The excerpt labels are visible in `scripts/evaluate_support.py`. They are used only
+for offline grading. A real URL in the retrieval list can still point to the wrong
+entity or contradict the verdict. Inspect `wrong-direction` in the report to see
+one citation pass provenance and fail the support check.
+
+The initial fixtures produce seven correct verdicts, four abstentions and four
+supporting citations out of seven distinct citations counted within asserted
+answers. The report includes a simulated search failure. These counts describe
+scripted scenarios, not model accuracy or live latency. The grader checks the
+verdict against preassigned document labels. It does not read free-form text or
+change the online verdict. The CLI exits nonzero for changes to known error sets,
+including improvements that require baseline review. The standard CI test suite
+checks this baseline.
+
+Pass a fresh list to `run_agent(claim, trace=events)` as the trace argument.
+Each planning, retrieval and synthesis call records status and elapsed milliseconds.
+Model events include a total token count when supplied by the SDK. Successful
+structured synthesis adds counts of retained and removed URLs. Events omit prompts,
+URLs, content and error text. Existing application logs are separate and may
+contain claims or query details. Keep those logs private.
