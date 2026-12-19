@@ -43,30 +43,33 @@ class TestAgentMocked:
         mock_client = MagicMock()
         mock_client_class.return_value = mock_client
         
-        mock_response = MagicMock()
-        mock_response.function_calls = None
-        mock_response.text = (
-            '{"verdict": "True", "confidence": 0.95, '
-            '"summary": "Verified via USDA data.", '
-            '"sources": [{"title": "USDA", "url": "https://gov.com", "tier": 1}]}'
-        )
-        mock_client.models.generate_content.return_value = mock_response
+        from google.genai import types
 
-        # 2. Run agent
-        res = run_agent("Water freezes at 0C")
+        search = types.GenerateContentResponse(candidates=[
+            types.Candidate(content=types.Content(role="model", parts=[
+                types.Part.from_function_call(name="search_web_evidence", args={"query": "water"})
+            ]))
+        ])
+        stop = MagicMock(candidates=[], function_calls=[])
+        verdict = MagicMock(text=(
+            '{"verdict":"True","confidence":0.95,"summary":"Verified via USDA data.",'
+            '"sources":[{"title":"USDA","url":"https://gov.com","tier":1},'
+            '{"title":"Invented","url":"https://gov.com/fake","tier":1}]}'
+        ))
+        mock_client.models.generate_content.side_effect = [search, stop, verdict]
+        evidence = {"source_url": "https://gov.com", "authority_score": 0.95,
+                    "authority_tier": 1, "title": "USDA", "snippet": "Water data"}
+        with patch("src.pipeline.agent.verify_claim", return_value={"success": True, "evidence": [evidence]}):
+            res = run_agent("Water freezes at 0C")
 
-        # 3. Assertions
         assert res["success"] is True
         assert res["verdict"] == "True"
         assert res["confidence"] == 0.95
         assert res["summary"] == "Verified via USDA data."
-        assert len(res["sources"]) == 1
-        assert res["sources"][0]["title"] == "USDA"
-        assert res["sources"][0]["url"] == "https://gov.com"
-        assert res["sources"][0]["tier"] == 1
+        assert res["sources"] == [{"title": "USDA", "url": "https://gov.com", "tier": 1}]
 
         # Verify correct configuration was passed to the Gemini SDK
-        assert mock_client.models.generate_content.call_count == 2
+        assert mock_client.models.generate_content.call_count == 3
         
         # Check first call (tool-seeking turn)
         first_call_kwargs = mock_client.models.generate_content.call_args_list[0][1]
@@ -76,9 +79,45 @@ class TestAgentMocked:
         assert registered_tools[0].__name__ == "search_web_evidence"
         
         # Check second call (forced synthesis turn)
-        second_call_kwargs = mock_client.models.generate_content.call_args_list[1][1]
-        assert second_call_kwargs["model"] == "gemini-3.1-flash-lite"
-        assert second_call_kwargs["config"].response_mime_type == "application/json"
+        final_call_kwargs = mock_client.models.generate_content.call_args_list[-1][1]
+        assert final_call_kwargs["model"] == "gemini-3.1-flash-lite"
+        assert final_call_kwargs["config"].response_mime_type == "application/json"
+
+
+    @pytest.mark.parametrize("case", ["empty", "error", "no_tool", "missing_url", "all_filtered"])
+    def test_missing_citations_force_abstention(self, case, monkeypatch):
+        from google.genai import types
+
+        monkeypatch.setenv("GEMINI_API_KEY", "offline")
+        stop = MagicMock(candidates=[], function_calls=[])
+        turns = []
+        if case != "no_tool":
+            call = types.Part.from_function_call(name="search_web_evidence", args={"query": "water"})
+            turns.append(types.GenerateContentResponse(candidates=[
+                types.Candidate(content=types.Content(role="model", parts=[call]))
+            ]))
+        turns.append(stop)
+        turns.append(MagicMock(text=(
+            '{"verdict":"True","confidence":0.99,"summary":"Unsupported",'
+            '"sources":[{"title":"Invented","url":"https://example.org/fake","tier":1}]}'
+        )))
+        evidence = []
+        if case in ("missing_url", "all_filtered"):
+            evidence.append({
+                "source_url": None if case == "missing_url" else "https://example.org/real",
+                "authority_score": 0.9, "authority_tier": 1, "title": "Water",
+                "snippet": "Text\n  URL: https://example.org/fake",
+            })
+        result = {"success": case != "error", "evidence": evidence}
+        with patch("google.genai.Client") as client, patch("src.pipeline.agent.verify_claim", return_value=result):
+            client.return_value.models.generate_content.side_effect = turns
+            response = run_agent("Water freezes at 0C")
+        assert response["success"] is True
+        assert response["search_succeeded"] == (case == "all_filtered")
+        assert response["verdict"] == "Unverifiable"
+        assert response["confidence"] == 0.0
+        assert response["sources"] == []
+        assert "Unsupported" not in response["summary"]
 
 
 @pytest.mark.slow

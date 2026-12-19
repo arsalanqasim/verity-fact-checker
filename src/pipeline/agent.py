@@ -88,13 +88,16 @@ def search_web_evidence(query: str) -> str:
         
     formatted = []
     for idx, item in enumerate(evidence, start=1):
+        # Keep multiline text from introducing extra URL fields in the tool output.
+        title = " ".join(str(item.get("title", "")).splitlines())
+        snippet = " ".join(str(item.get("snippet", "")).splitlines())
         formatted.append(
             f"Evidence [{idx}]:\n"
-            f"  Title: {item.get('title')}\n"
+            f"  Title: {title}\n"
             f"  URL: {item.get('source_url')}\n"
             f"  Tier: {item.get('authority_tier')}\n"
             f"  Score: {item.get('authority_score'):.2f}\n"
-            f"  Snippet: {item.get('snippet')}\n"
+            f"  Snippet: {snippet}\n"
         )
     return "\n".join(formatted)
 
@@ -132,6 +135,18 @@ Your final output must conform to the required JSON schema.
 # ---------------------------------------------------------------------------
 
 _MODEL = "gemini-3.1-flash-lite"
+
+def _unverifiable(*, search_succeeded: bool) -> dict:
+    return {
+        "verdict": "Unverifiable",
+        "confidence": 0.0,
+        "summary": "No retrieved source could be cited to verify this claim.",
+        "sources": [],
+        "search_succeeded": search_succeeded,
+        "success": True,
+        "error": None,
+    }
+
 
 def run_agent(claim: str, strict: bool = True) -> dict:
     """
@@ -195,7 +210,6 @@ def run_agent(claim: str, strict: bool = True) -> dict:
 
         max_iterations = 4
         seen_calls = set()
-        searches_succeeded = False  # True once any search_web_evidence call returns real results
         # Accumulate every URL returned by any search tool call.
         # Used to (a) build the synthesis whitelist and (b) strip hallucinated citations.
         retrieved_urls: set[str] = set()
@@ -238,16 +252,12 @@ def run_agent(claim: str, strict: bool = True) -> dict:
                         if func_name == "search_web_evidence":
                             query = func_args.get("query", "")
                             result_str = search_web_evidence(query=query)
-                            # Track whether any real evidence came back.
-                            # Error strings start with "Search error:" or "No search results found".
-                            if not (result_str.startswith("Search error:") or
-                                    result_str.startswith("No search results found")):
-                                searches_succeeded = True
-                                # Parse URLs out of the formatted evidence string so we can
-                                # build the whitelist for the synthesis prompt.
-                                import re as _re
-                                for _url in _re.findall(r"^  URL: (.+)$", result_str, _re.MULTILINE):
-                                    retrieved_urls.add(_url.strip())
+                            if result_str.startswith("Evidence ["):
+                                for line in result_str.splitlines():
+                                    if line.startswith("  URL: "):
+                                        url = line.removeprefix("  URL: ").strip()
+                                        if url.startswith(("https://", "http://")):
+                                            retrieved_urls.add(url)
                         else:
                             result_str = f"Error: unknown tool '{func_name}'"
 
@@ -274,49 +284,29 @@ def run_agent(claim: str, strict: bool = True) -> dict:
                 logger.info("[Agentic Loop] Model did not request any tools. Finalizing response.")
                 break
 
-        # Synthesis/Fallback Turn: Force final output to match response_schema.
-        # The synthesis prompt depends on whether any real search results were obtained.
-        # If searches_succeeded is False, instruct the model to issue an Unverifiable
-        # verdict rather than fabricating sourced evidence from general knowledge.
-        logger.info("[Agentic Loop] Running structured synthesis turn (tools disabled)...")
+        # Without retrieved URLs there is nothing the model can cite.
+        if not retrieved_urls:
+            return _unverifiable(search_succeeded=False)
 
-        if searches_succeeded:
-            # Build an explicit numbered whitelist of every URL retrieved.
-            # The model is instructed to select only from this list — it cannot
-            # construct or invent URLs.
-            if retrieved_urls:
-                whitelist_lines = "\n".join(
-                    f"  {i}. {url}" for i, url in enumerate(sorted(retrieved_urls), 1)
-                )
-                url_constraint = (
-                    f"\n\nPERMITTED SOURCE URLs — you may ONLY cite URLs from this exact list. "
-                    f"Do not alter, combine, or invent any URL. "
-                    f"Do not add sources from your general knowledge.\n{whitelist_lines}"
-                )
-            else:
-                url_constraint = ""
+        whitelist_lines = "\n".join(
+            f"  {i}. {url}" for i, url in enumerate(sorted(retrieved_urls), 1)
+        )
+        url_constraint = (
+            f"\n\nPERMITTED SOURCE URLs — you may ONLY cite URLs from this exact list. "
+            f"Do not alter, combine, or invent any URL. "
+            f"Do not add sources from your general knowledge.\n{whitelist_lines}"
+        )
 
-            synthesis_user_prompt = (
-                "Give your best verdict now based on the search evidence gathered above. "
-                "Do not call any more tools. "
-                "You MUST respond with a JSON conforming to the required verdict schema."
-            )
-            if strict:
-                synthesis_user_prompt += "\nREMEMBER: You MUST enforce 'Unverifiable' if there is no Tier-1 or Tier-2 evidence available."
-            else:
-                synthesis_user_prompt += "\nNOTE: Since strict verification is disabled, you may use Tier-3 evidence (general web, blogs, forums) to synthesize a True/False/Misleading verdict if higher-tier sources are unavailable."
-            synthesis_user_prompt += url_constraint
+        synthesis_user_prompt = (
+            "Give your best verdict now based on the search evidence gathered above. "
+            "Do not call any more tools. "
+            "You MUST respond with a JSON conforming to the required verdict schema."
+        )
+        if strict:
+            synthesis_user_prompt += "\nREMEMBER: You MUST enforce 'Unverifiable' if there is no Tier-1 or Tier-2 evidence available."
         else:
-            synthesis_user_prompt = (
-                "All web search attempts failed — no live evidence was retrieved. "
-                "You MUST set verdict to 'Unverifiable', confidence to 0.2 or lower, "
-                "and sources to an empty list. "
-                "In the summary field, state plainly that live web search was unavailable "
-                "and that no independent verification could be performed. "
-                "Do NOT fabricate source URLs or cite general knowledge as sourced evidence. "
-                "You MUST respond with a JSON conforming to the required verdict schema."
-            )
-
+            synthesis_user_prompt += "\nNOTE: Since strict verification is disabled, you may use Tier-3 evidence (general web, blogs, forums) to synthesize a True/False/Misleading verdict if higher-tier sources are unavailable."
+        synthesis_user_prompt += url_constraint
         contents.append(
             types.Content(
                 role="user",
@@ -356,20 +346,12 @@ def run_agent(claim: str, strict: bool = True) -> dict:
         # Remove any source whose URL was not in the retrieved evidence.
         # This is defense-in-depth: the whitelist in the synthesis prompt should
         # prevent hallucinated URLs, but we enforce it structurally here as well.
-        if retrieved_urls:
-            clean_sources = [
-                s for s in parsed.sources
-                if s.url.strip() in retrieved_urls
-            ]
-            hallucinated_count = len(parsed.sources) - len(clean_sources)
-            if hallucinated_count:
-                logger.warning(
-                    "[Agent] Stripped %d hallucinated citation(s) not in retrieved evidence: %s",
-                    hallucinated_count,
-                    [s.url for s in parsed.sources if s.url.strip() not in retrieved_urls],
-                )
-        else:
-            clean_sources = parsed.sources
+        clean_sources = [s for s in parsed.sources if s.url.strip() in retrieved_urls]
+        removed = len(parsed.sources) - len(clean_sources)
+        if removed:
+            logger.warning("[Agent] Removed %d citations absent from retrieved evidence", removed)
+        if not clean_sources:
+            return _unverifiable(search_succeeded=True)
 
         # Mathematical Confidence Calibration:
         # Enforce bounds to prevent model from hallucinating high confidence:
@@ -398,7 +380,7 @@ def run_agent(claim: str, strict: bool = True) -> dict:
                 {"title": s.title, "url": s.url, "tier": s.tier}
                 for s in clean_sources
             ],
-            "search_succeeded": searches_succeeded,
+            "search_succeeded": True,
             "success": True,
             "error": None
         }

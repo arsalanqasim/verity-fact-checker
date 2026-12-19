@@ -133,6 +133,7 @@ class TestMcpClient:
         
         # The thread should not be alive
         assert not mcp_client._BG_THREAD.is_alive()
+        assert mcp_client._BG_LOOP.is_closed()
         
         # A second shutdown call should be a safe no-op
         mcp_client.shutdown()

@@ -59,10 +59,14 @@ class TestAgentFallback:
             mock_response_final,  # Turn 5 (Fallback Synthesis)
         ]
 
-        # Patch search_web_evidence to avoid real MCP call
-        with patch("src.pipeline.agent.search_web_evidence") as mock_search:
-            mock_search.return_value = "Mock evidence snippet."
-
+        evidence = {
+            "source_url": "https://science.org",
+            "authority_score": 0.95,
+            "authority_tier": 1,
+            "title": "Science Journal",
+            "snippet": "Mock evidence snippet.",
+        }
+        with patch("src.pipeline.agent.verify_claim", return_value={"success": True, "evidence": [evidence]}):
             res = run_agent("Water freezes at 0 degrees Celsius")
 
         # Verify loop executed exactly 5 generate_content calls (4 loop turns + 1 fallback turn)

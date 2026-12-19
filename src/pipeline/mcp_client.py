@@ -50,10 +50,11 @@ _BG_LOOP_READY = threading.Event()
 
 def _start_background_loop() -> None:
     global _BG_LOOP
-    _BG_LOOP = asyncio.new_event_loop()
-    asyncio.set_event_loop(_BG_LOOP)
-    _BG_LOOP_READY.set()
-    _BG_LOOP.run_forever()
+    # Drain pending tasks and close the Windows completion port on its owning thread.
+    with asyncio.Runner() as runner:
+        _BG_LOOP = runner.get_loop()
+        _BG_LOOP.call_soon(_BG_LOOP_READY.set)
+        _BG_LOOP.run_forever()
 
 
 _BG_THREAD = threading.Thread(
@@ -202,7 +203,11 @@ def call_tool(
         _call_tool_async(mcp_url, tool_name, args),
         _BG_LOOP,  # type: ignore[arg-type]
     )
-    return fut.result(timeout=timeout)
+    try:
+        return fut.result(timeout=timeout)
+    except TimeoutError:
+        fut.cancel()
+        raise
 
 
 def shutdown() -> None:
