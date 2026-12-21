@@ -10,6 +10,12 @@ Save the HTML file and open it locally to explore verdict errors, citation match
 
 ![Verity evaluation dashboard showing the prompt comparison, latency and verdict breakdown](docs/dashboard-preview.png)
 
+## What changed after evaluation
+
+The rubric corrected seven complete answers and broke seven others. The joint accuracy change was **0 percentage points** (paired 95% bootstrap interval −7 to +7). The [promotion check](scripts/candidate_gate.py) blocks this change even though verdict macro F1 improved.
+
+The [retrieval and adaptation study](docs/lab.md) measured **72.8% cited-document Recall@5** on 300 dev claims across 5,183 abstracts. A separate PEFT LoRA experiment improved DistilBERT macro F1 from 0.269 to 0.315 on 221 dev pairs, but missed every contradiction. Both classifiers remain offline. Reproduce the metrics, replay 200 OpenTelemetry spans and inspect MLflow results using the lab guide.
+
 ## What the evaluation found
 
 A rubric helped the model recognize insufficient evidence, but it still cited a source when it abstained. Across **260 local Qwen2.5-1.5B calls**, two prompts were evaluated on 30 development claims and the same 100 held-out SciFact claims.

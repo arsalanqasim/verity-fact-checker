@@ -50,6 +50,13 @@ def load_runs(paths):
     return runs
 
 
+def joint_match(r):
+    return (r["prediction"] == r["label"]
+                and set(r["citations"]) == set(r["supporting_ids"])
+                and set(r["citations"]).issubset(r["evidence_ids"])
+                and bool(r["citations"]) == (r["label"] != "Unverifiable"))
+
+
 def summarize(rows):
     ok = [r for r in rows if r["status"] == "ok"]
     matrix = [[sum(r["label"] == a and r["prediction"] == b for r in ok)
@@ -66,11 +73,7 @@ def summarize(rows):
         return times[math.ceil(p * len(times)) - 1] if times else None
 
     # Require exact reference-set agreement, including empty citations on abstentions.
-    joint = sum(r["prediction"] == r["label"]
-                and set(r["citations"]) == set(r["supporting_ids"])
-                and set(r["citations"]).issubset(r["evidence_ids"])
-                and bool(r["citations"]) == (r["label"] != "Unverifiable")
-                for r in ok)
+    joint = sum(joint_match(r) for r in ok)
     provider = re.sub("[^a-z]", "", str(rows[0]["provider"]).lower())
     local = provider in {"llamacpp", "llamacpplocal", "localllamacpp", "local"}
     return dict(joint=joint, local=local, matrix=matrix, f1=sum(f1) / 3 if ok else None,

@@ -2,6 +2,10 @@
 
 **A better verdict score left citation accuracy unchanged.** With one supplied abstract per claim, the rubric prompt improved verdict macro F1 by 0.221 (paired 95% bootstrap interval +0.118 to +0.317). Both prompts produced exactly 37 correct verdict-and-citation pairs out of 100.
 
+The rubric fixed seven joint answers and broke seven others. Across 5,000 paired bootstrap resamples, the 95% interval for the joint accuracy change was −7 to +7 percentage points. Equal observed scores leave room for a difference in either direction.
+
+The comparison reports also divide total estimated spend by correct verdicts (`usd_per_correct`) and fully correct verdict-and-citation answers (`usd_per_joint`). Both metrics include spend on incorrect predictions. Missing prices or a zero denominator yield null. The local runs have no recorded dollar costs.
+
 Open [dashboard.html](../reports/scifact-v1/dashboard.html) locally. Select a test run, select a cell in the verdict matrix, then expand a case. Use the calculator to explore pricing. No account, network connection or API key is required for the saved report.
 
 | Held-out measure | Direct | Rubric |

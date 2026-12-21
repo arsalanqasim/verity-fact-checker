@@ -36,6 +36,8 @@
     "correct": 37,
     "priced": 0,
     "cost": null,
+    "usd_per_correct": null,
+    "usd_per_joint": null,
     "input_tokens": 45889,
     "output_tokens": 2962,
     "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
@@ -73,6 +75,8 @@
     "correct": 49,
     "priced": 0,
     "cost": null,
+    "usd_per_correct": null,
+    "usd_per_joint": null,
     "input_tokens": 50689,
     "output_tokens": 2740,
     "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
@@ -86,6 +90,13 @@
   "paired_95_ci": [
     0.11843130284739925,
     0.31674658573326614
+  ],
+  "joint_fixes": 7,
+  "joint_regressions": 7,
+  "joint_accuracy_change": 0.0,
+  "joint_paired_95_ci": [
+    -0.07,
+    0.07
   ],
   "bootstrap_samples": 5000,
   "seed": 42,

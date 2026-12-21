@@ -40,3 +40,22 @@ def test_paired():
         compare(rows, worse[:-1])
     with pytest.raises(ValueError):
         compare(rows, [dict(r, data_sha256="new") for r in rows])
+
+
+def test_joint_pairing_and_pricing():
+    row = dict(id="1", label="Unverifiable", prediction="Unverifiable", provider="gemini",
+               model="m", status="ok", data_sha256="v", supporting_ids=[], citations=[],
+               evidence_ids=["a"], cost_usd=0.1, input_tokens=1, output_tokens=1, latency_ms=1)
+    wrong = dict(row, citations=["a"])
+    result = compare([wrong], [row], 50)
+    assert result["joint_paired_95_ci"] == [1, 1]
+    assert result["joint_fixes"] == 1
+    assert result["first"]["usd_per_joint"] is None
+    assert result["second"]["usd_per_joint"] == 0.1
+    result = compare([row, dict(wrong, id="2")], [dict(row, cost_usd=None), dict(wrong, id="2")], 50)
+    assert result["first"]["usd_per_correct"] == 0.1
+    assert result["first"]["usd_per_joint"] == 0.2
+    assert result["second"]["usd_per_correct"] is None
+    assert result["second"]["usd_per_joint"] is None
+    with pytest.raises(ValueError):
+        compare([row], [row], 0)
