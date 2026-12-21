@@ -31,3 +31,15 @@ Keep the archive, checkpoints, traces and tracking database private. The [datase
 
 
 **Prompt promotion check.** Run `python -m scripts.candidate_gate reports/scifact-v1/test-summary.json`. Exit status 1 is expected for the rubric. The policy requires at least 100 paired claims, positive lower confidence bound on joint accuracy change, nonnegative lower bound on macro F1 change, and positive recall for every label. These thresholds are a retrospective screening rule. Validate changes on fresh data before deployment.
+
+### Vector retrieval and model size
+
+[Dense retrieval metrics](../reports/scifact-v1/dense.json) · [Model comparison](../reports/scifact-v1/size-comparison.json)
+
+On the same 300 SciFact development claims and 5,183 title/abstract records, multilingual MiniLM with exact cosine search in PostgreSQL 16 and pgvector reached 53.0% cited-document Recall@5 and 0.484 nDCG@10. TF-IDF reached 72.8% Recall@5. Keep TF-IDF as the baseline. The dense encoder used the first 128 tokens and masked mean pooling, so this comparison does not isolate the effect of the database or generalize to longer encoders.
+
+To repeat the optional dense experiment use the CUDA lab environment, Docker with the pgvector/pgvector:pg16 image, ir_measures 0.4.3, the cached sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 weights and the checked SciFact archive. Run `python -m scripts.dense_eval` from the repository root. The ephemeral database has no published ports and no external network.
+
+With the same rubric and supplied abstract, Qwen2.5 0.5B Q4_K_M returned 35 correct verdicts and 31 correct verdict/citation pairs per 100 attempts. The 1.5B model returned 49 and 37. One invalid 0.5B response counts as a failure. An earlier aborted startup attempt is excluded. Runs occurred separately so throughput is not directly comparable. Both models ran locally without a provider price. The smaller GGUF SHA-256 is `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`.
+
+Run `python -m scripts.size_comparison` to recompute these counts from the redacted traces. The two-size evaluation is separate from the dashboard’s original two-prompt comparison.

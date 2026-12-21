@@ -1,0 +1,14 @@
+{
+  "Qwen2.5-0.5B-Instruct-Q4_K_M": {
+    "correct": 35,
+    "joint": 31,
+    "errors": 1,
+    "attempts": 100
+  },
+  "Qwen2.5-1.5B-Instruct-Q4_K_M": {
+    "correct": 49,
+    "joint": 37,
+    "errors": 0,
+    "attempts": 100
+  }
+}

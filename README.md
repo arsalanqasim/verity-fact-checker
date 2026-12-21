@@ -319,3 +319,7 @@ Model events include a total token count when supplied by the SDK. Successful
 structured synthesis adds counts of retained and removed URLs. Events omit prompts,
 URLs, content and error text. Existing application logs are separate and may
 contain claims or query details. Keep those logs private.
+
+### Model and retrieval comparisons
+
+[Reproduce the experiments](docs/lab.md#vector-retrieval-and-model-size). On 300 SciFact dev queries, TF-IDF recovered 72.8% of cited documents at rank five versus 53.0% for MiniLM with exact pgvector search. On a separate fixed 100-claim protocol, Qwen2.5 1.5B returned 37 correct verdict/citation pairs versus 31 for 0.5B. One invalid small-model answer counts as a failure. These are local benchmarks independent of the live Slack agent.
